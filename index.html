@@ -164,8 +164,8 @@ grad(){return`<h2>🎓 畢業</h2><p class="mut">執行時會先自動下載備�
 set(){return`<h2>設定</h2>全清判定比例 %：<input id="th" type="number" value="${S.set.th}" min="1" max="100" style="width:80px"> <span class="mut">（80＝完成 80% 即算全清）</span><br>復活藥水可往前補的天數：<input id="pdz" type="number" value="${S.set.potDays||28}" min="1" style="width:80px"> 天<br>
  等級調整：LV1～<input id="pv" type="number" value="${S.set.pv||28}" style="width:60px"> 維持原等級表不變，之後各級的升級經驗依比例調整，使 LV60 所需總 XP ＝ <input id="lv" type="number" value="${S.set.maxXp||12000}" style="width:100px"><br><span class="mut">（儲存時若有學員的等級會因此改變，會先列出讓你確認）</span>${lvCmp()}${lvTable()}<br>
  預估結算日：<input id="ed" type="date" value="${S.set.end||'2027-05-31'}"><br>${proj()}<br>
- 國定假日（日期，逗號或換行分隔，格式 2026-12-25）：<br><textarea id="hl" rows="3" cols="40">${S.set.holidays.join(', ')}</textarea><br>
- 自訂停課日／請假日：<br><textarea id="of" rows="3" cols="40">${S.set.off.join(', ')}</textarea><br>
+ 國定假日（格式 2026-12-25，逗號或換行分隔；一整段可寫成 2027-01-21~2027-02-23）：<br><textarea id="hl" rows="3" cols="40">${fmtDates(S.set.holidays)}</textarea><br>
+ 自訂停課日（全班都不上課的日子，如寒假；寫法同上。個別學生請假請用「學員」分頁）：<br><textarea id="of" rows="3" cols="40">${fmtDates(S.set.off)}</textarea><br>
  ☁️ 雲端同步狀態：${cloudState()}（資料存在 Firebase，學校與家裡開同一份資料）<br>
  <button class="btn g" onclick="saveSet()">儲存設定</button>`},
 bak(){const sn=JSON.parse(localStorage.getItem(KEY+'_snap')||'null');
@@ -235,8 +235,10 @@ function pubDay(d){const w=pd(d).getDay();S.daily[d]=S.templates.filter(t=>t.day
 function addTask(d){const n=val('nt');if(!n)return;const sel=[...document.querySelectorAll('.ns:checked')].map(x=>x.value);if(!sel.length)return;S.daily[d]=[...tasksFor(d),{id:'c'+uid(),title:n,xp:+val('nx')||0,sids:sel.length===S.students.length?[]:sel}];save()}
 function rmTask(d,id){S.daily[d]=tasksFor(d).filter(k=>k.id!==id);save()}
 function toggleOff(d){const o=S.set.off;S.set.off=o.includes(d)?o.filter(x=>x!==d):[...o,d];delete S.daily[d];save()}
+const expandDates=t=>{const o=new Set;t.replace(/\s*[~～]\s*/g,'~').split(/[,，、\s]+/).forEach(x=>{const m=x.match(/^(\d{4}-\d{2}-\d{2})~(\d{4}-\d{2}-\d{2})$/);if(m){for(let c=pd(m[1]),end=pd(m[2]),n=0;c<=end&&n<400;c=new Date(c.getFullYear(),c.getMonth(),c.getDate()+1),n++)o.add(ymd(c))}else if(/^\d{4}-\d{2}-\d{2}$/.test(x))o.add(x)});return[...o].sort()};
+const fmtDates=a=>{const nx=d=>{const c=pd(d);return ymd(new Date(c.getFullYear(),c.getMonth(),c.getDate()+1))},o=[];let i=0;while(i<a.length){let j=i;while(j+1<a.length&&nx(a[j])===a[j+1])j++;o.push(j-i>=2?a[i]+'~'+a[j]:a.slice(i,j+1).join(', '));i=j+1}return o.join('\n')};
 function saveSet(){S.set.th=Math.max(1,Math.min(100,+val('th')||100));S.set.potDays=Math.max(1,+val('pdz')||28);S.set.end=val('ed')||'2027-05-31';
- const p=x=>x.split(/[,\s]+/).filter(y=>/^\d{4}-\d{2}-\d{2}$/.test(y));S.set.holidays=p(val('hl'));S.set.off=p(val('of'));setMax(+val('lv')||12000,+val('pv')||28);toast('設定已儲存')}
+ S.set.holidays=expandDates(val('hl'));S.set.off=expandDates(val('of'));let cl=0;[...S.set.holidays,...S.set.off].forEach(d=>{if(S.daily[d]&&!S.events.some(x=>x.date===d)){delete S.daily[d];cl++}});setMax(+val('lv')||12000,+val('pv')||28);toast('設定已儲存'+(cl?'（已清除停課日內 '+cl+' 天尚未打卡的任務）':''))}
 function dl(){const b=new Blob([JSON.stringify(S,null,1)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=`guild-backup-${TODAY()}.json`;a.click();S.set.lastBackup=Date.now();save()}
 function imp(f){if(!f)return;const r=new FileReader();r.onload=()=>{try{const j=JSON.parse(r.result);if(j.habitPool&&j.schedules)return impOld(j);if(!Array.isArray(j.events))throw 0;const n=norm(j);if(!confirm(`即將還原：\n學員 ${n.students.length} 位、事件 ${n.events.length} 筆、備份時間 ${n.ts?new Date(n.ts).toLocaleString():'未知'}\n目前資料將先存為快照，確定覆蓋嗎？`))return;snap();S=n;save();toast('匯入完成')}catch(x){toast('檔案格式無法辨識')}};r.readAsText(f)}
 function impOld(j){let s=S.students.find(x=>x.name===(j.student||{}).name);if(!s){s=S.students[+prompt('舊版備份「'+((j.student||{}).name||'')+'」要匯入給哪位？輸入編號\n'+S.students.map((x,i)=>`${i+1}.${x.name}`).join('  '))-1];if(!s)return}
